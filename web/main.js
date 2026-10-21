@@ -825,13 +825,23 @@ let trackQuery = "";
 const tracked = () => load("ffxivTrack", null) ?? [{ id: 8026, qty: 99 }]; // 처음엔 안개비단
 // 트래킹 목록은 캐릭터 계정에도 저장해서 다른 컴퓨터에서도 그대로 (📒 제작일지랑 같은 방식, 나중에 고친 쪽이 이긴다)
 let trackTimer = null;
-function saveTracked(list) {
-  save("ffxivTrack", list);
+// 🏪 나의 장사 품목: 레시피ID 목록. 재료 트래킹에서 품목(완성품)별로 1차·2차 재료를 모아 본다 (트래킹 목록이랑 같이 계정에 저장)
+let SHOP = load("ffxivShop", []);
+let trackView = load("ffxivTrackView", "mat"), shopQuery = "";
+function pushTrackSync() {
   if (!who()) return;
   const at = Date.now();
   save(`ffxivTrackAt:${who()}`, at);
   clearTimeout(trackTimer);
-  trackTimer = setTimeout(() => fetch("/__track", { method: "PUT", body: JSON.stringify({ list, at }) }).catch(() => {}), 800);
+  trackTimer = setTimeout(() => fetch("/__track", { method: "PUT", body: JSON.stringify({ list: tracked(), shop: SHOP, at }) }).catch(() => {}), 800);
+}
+function saveTracked(list) {
+  save("ffxivTrack", list);
+  pushTrackSync();
+}
+function saveShop() {
+  save("ffxivShop", SHOP);
+  pushTrackSync();
 }
 async function trackSync() {
   if (!who()) return;
@@ -841,8 +851,9 @@ async function trackSync() {
     const at = load(`ffxivTrackAt:${who()}`, 0);
     if (remote && Array.isArray(remote.list) && (remote.at || 0) >= at) {
       save("ffxivTrack", remote.list);
+      if (Array.isArray(remote.shop)) { SHOP = remote.shop; save("ffxivShop", SHOP); }
       save(`ffxivTrackAt:${who()}`, remote.at || 0);
-    } else if (load("ffxivTrack", null)) saveTracked(tracked()); // 서버에 아직 없거나 이 컴퓨터 게 더 새것 → 올린다
+    } else if (load("ffxivTrack", null) || SHOP.length) pushTrackSync(); // 서버에 아직 없거나 이 컴퓨터 게 더 새것 → 올린다
   } catch { /* 서버 못 가면 이 브라우저 것만 */ }
 }
 const gil = (v) => (v == null ? "-" : Math.round(v).toLocaleString("ko-KR"));
@@ -1280,6 +1291,7 @@ async function renderTrack() {
     }
   }
   await loadTrackMore();
+  if (trackView === "shop") return renderShopView(app);
   const list = tracked();
   await journalUseMap().catch(() => null); // 📒 내가 만든 것 표시용
   const datas = (await Promise.all(list.map((t) => trackShard(t.id).then((sh) => sh[t.id]).catch(() => null)))).map((d, i) => withLive(list[i].id, d));
@@ -1297,6 +1309,7 @@ async function renderTrack() {
       <span class="faint">${liveAt.length ? `⚡ ${esc(fmtTime(Math.min(...liveAt) / 1000).slice(11))} 에 다시 받은 매물이다 개굴. 판단·구매 계획도 이걸로 다시 했다 개굴`
         : "지금은 매시간 받아 둔 매물이다 개굴. 사러 돌아다니기 전에 눌러서 지금 값으로 봐라 개굴"}${trackLiveMsg ? ` · ⚠ 못 받아왔다 개굴 (${esc(trackLiveMsg)})` : ""}</span></div>` : ""}
     <div class="eyebrow">MATERIAL TRACKER</div><h1>📈 재료 트래킹</h1>
+    ${trackViewTabs()}
     <div class="track-add">
       <input id="track-search" type="search" placeholder="🔍 아이템 이름으로 찾기 (예: 안개비단, 보이드 맨드레이크)" autocomplete="off" value="${esc(trackQuery)}">
       <div id="track-sugg-box">${trackSuggHtml()}</div>
@@ -1314,6 +1327,84 @@ async function renderTrack() {
   if (box) box.innerHTML = trackJumpHtml();
   placeTrackFloat();
 }
+// 보기 고르기: 📋 재료 순서대로 (트래킹 목록) · 🏪 장사 품목별 (완성품마다 1차·2차 재료)
+function trackViewTabs() {
+  const tab = (k, label) => `<button type="button" class="tab${trackView === k ? " active" : ""}" data-track-view="${k}">${label}</button>`;
+  return `<nav class="tabs track-view">${tab("mat", `📋 재료 순서대로 <span class="cnt">${tracked().length}</span>`)}${tab("shop", `🏪 장사 품목별 <span class="cnt">${SHOP.length}</span>`)}</nav>`;
+}
+async function loadJTree() {
+  if (!JTREE) JTREE = await getJSON("data/jtree.json").catch(() => null);
+  return JTREE;
+}
+// 장사 품목 검색 후보 (완성품 이름, 같은 이름은 하나만)
+let shopProducts = null;
+function shopSuggHtml() {
+  const q = searchKey(shopQuery);
+  if (!q || !JTREE) return "";
+  if (!shopProducts) {
+    const seen = new Set();
+    shopProducts = Object.entries(JTREE.r).map(([rid, t]) => [Number(rid), JTREE.n[t[0]] || ""]).filter(([, n]) => n && !seen.has(n) && seen.add(n));
+  }
+  const hits = shopProducts.filter(([, n]) => searchKey(n).includes(q))
+    .sort((a, b) => (!searchKey(a[1]).startsWith(q)) - (!searchKey(b[1]).startsWith(q)) || a[1].length - b[1].length).slice(0, 12);
+  if (!hits.length) return `<div class="track-sugg"><span class="faint">그런 완성품은 없다 개굴.</span></div>`;
+  return `<div class="track-sugg">${hits.map(([rid, n]) => `<button type="button" data-shop-add="${rid}"${SHOP.includes(rid) ? " disabled" : ""}>${esc(n)}${SHOP.includes(rid) ? " ✓" : ""}</button>`).join("")}</div>`;
+}
+// 장사 품목 하나의 재료 줄 (레시피 트리 순서, 1차·2차 재료는 └ 로 들여 쓴다)
+const shopRows = (rid) => {
+  const t = JTREE && JTREE.r[rid], rows = [];
+  if (t) for (let i = 1; i + 2 < t.length; i += 3) rows.push({ id: t[i], amt: t[i + 1], depth: t[i + 2] });
+  return rows;
+};
+const shopIds = () => [...new Set(SHOP.flatMap((rid) => shopRows(rid).map((r) => r.id)))];
+async function renderShopView(app) {
+  await loadJTree();
+  const on = new Set(tracked().map((t) => t.id)), ids = shopIds();
+  const datas = new Map(await Promise.all(ids.map(async (id) => [id, withLive(id, await trackShard(id).then((sh) => sh[id]).catch(() => null))])));
+  const liveAt = ids.map((id) => trackLive[id]?.at).filter(Boolean);
+  const cards = SHOP.map((rid) => {
+    const t = JTREE && JTREE.r[rid];
+    if (!t) return "";
+    const rows = shopRows(rid);
+    let nBuy = 0;
+    const body = rows.map((r, i) => {
+      const d = datas.get(r.id), a = d ? analyzeTrack(r.id, d, r.amt) : null;
+      if (a && a.signal.kind === "buy") nBuy++;
+      const best = a ? a.worlds.filter((w) => w.min != null).sort((x, y) => x.min - y.min)[0] : null;
+      const made = rows[i + 1] && rows[i + 1].depth > r.depth; // 밑에 하위 재료가 있으면 만들 수 있는 중간재료
+      const name = JTREE.n[r.id] || trackNames.get(r.id) || `#${r.id}`;
+      return `<tr class="${r.depth ? "sub" : ""}">
+        <td style="padding-left:${10 + r.depth * 22}px">${r.depth ? '<span class="tree">└</span>' : ""}<button type="button" class="mat-link" data-shop-mat="${r.id}" data-need="${r.amt}">${esc(name)}</button>${made ? ' <small class="faint">🔨 아래 재료로 만든다</small>' : ""}</td>
+        <td class="num">${r.amt}</td>
+        <td>${a ? `<span class="signal ${a.signal.kind}" data-tip="${esc(a.signal.text)}">${a.signal.icon} ${esc(a.signal.label)}</span>` : '<span class="dash">-</span>'}</td>
+        <td class="num">${best ? `${gil(best.min)} <small class="faint">${esc(best.name)}</small>` : '<span class="dash">-</span>'}</td>
+        <td class="num">${best && best.med7 != null ? gil(best.med7) : '<span class="dash">-</span>'}</td>
+        <td>${on.has(r.id) ? '<span class="faint">✓ 트래킹 중</span>' : `<button type="button" class="cart-btn" data-shop-track="${r.id}" data-need="${r.amt}">+ 트래킹</button>`}</td></tr>`;
+    }).join("");
+    return `<section class="track-card shop-card">
+      <div class="track-head"><h2>🏪 ${esc(JTREE.n[t[0]] || "")}</h2>
+        <span class="faint">재료 ${rows.length}개${nBuy ? ` · 🟢 지금 살 때 ${nBuy}개` : ""}</span>
+        <button type="button" class="chip-x" data-shop-del="${rid}" title="장사 품목에서 빼기">✕</button></div>
+      <div class="table-wrap"><table><thead><tr><th>재료</th><th class="num">1회 수량</th><th>판단</th><th class="num">지금 최저</th><th class="num">그 서버 7일 중앙값</th><th></th></tr></thead>
+        <tbody>${body}</tbody></table></div></section>`;
+  }).join("");
+  const keep = app.querySelector("#shop-search"), caret = keep && document.activeElement === keep ? keep.selectionStart : null;
+  app.innerHTML = `<section class="track">
+    ${ids.length ? `<div class="cart-live track-live">
+      <button type="button" class="cart-btn primary" data-track-live="1"${trackLiveBusy ? " disabled" : ""}>${trackLiveBusy ? "⚡ 받는 중이다 개굴…" : "⚡ 지금 시세로 다시 받기"}</button>
+      <span class="faint">${liveAt.length ? `⚡ ${esc(fmtTime(Math.min(...liveAt) / 1000).slice(11))} 에 다시 받은 매물이다 개굴`
+        : "지금은 매시간 받아 둔 매물이다 개굴. 사러 돌아다니기 전에 눌러서 지금 값으로 봐라 개굴"}${trackLiveMsg ? ` · ⚠ 못 받아왔다 개굴 (${esc(trackLiveMsg)})` : ""}</span></div>` : ""}
+    <div class="eyebrow">MATERIAL TRACKER</div><h1>📈 재료 트래킹</h1>
+    ${trackViewTabs()}
+    <div class="track-add">
+      <input id="shop-search" type="search" placeholder="🏪 장사하는 완성품 이름으로 추가 (예: 대형 무대, 바 카운터)" autocomplete="off" value="${esc(shopQuery)}">
+      <div id="shop-sugg-box">${shopSuggHtml()}</div>
+    </div>
+    ${cards || `<div class="detail-hint">🐸 위에서 내가 장사하는 완성품을 검색해서 추가해라 개굴. 품목마다 1차·2차 재료를 모아서 지금 살 때인지 보여준다 개굴.</div>`}
+  </section>`;
+  if (caret != null) { const el = app.querySelector("#shop-search"); el.focus(); el.setSelectionRange(caret, caret); }
+  placeTrackFloat();
+}
 // 넓은 화면이면 목록을 본문 왼쪽 빈 곳에 띄워 둔다 (스크롤해도 따라온다). 자리가 없으면 사이드바에
 function placeTrackFloat() {
   let fl = document.getElementById("track-float");
@@ -1323,7 +1414,8 @@ function placeTrackFloat() {
   const contentLeft = r.left + parseFloat(getComputedStyle(app).paddingLeft || 0);
   const sideW = document.body.classList.contains("side-folded") || innerWidth <= 900 ? 0 : document.getElementById("side").offsetWidth;
   const room = contentLeft - sideW - 24;
-  if (room < 150) { fl?.remove(); if (side) side.hidden = false; placeTrackPop(true); return; } // 자리 없으면 (나눈 칸·좁은 화면) 버튼으로 여는 팝업
+  // 자리 없으면: 사이드바가 보이면 거기 목록으로 충분하고, 사이드바도 안 보이면(나눈 칸·좁은 화면) 버튼으로 여는 팝업
+  if (room < 150) { fl?.remove(); if (side) side.hidden = false; placeTrackPop(sideW === 0); return; }
   placeTrackPop(false);
   if (!fl) { fl = document.createElement("aside"); fl.id = "track-float"; fl.className = "track-float"; document.body.appendChild(fl); }
   const w = Math.min(230, room);
@@ -1369,6 +1461,12 @@ document.getElementById("side").addEventListener("click", onTrackListClick);
 document.addEventListener("click", (e) => { if (e.target.closest("#track-float, #track-pop")) onTrackListClick(e); });
 
 document.getElementById("app").addEventListener("input", (e) => {
+  if (e.target.id === "shop-search") { // 장사 품목 검색도 후보 칸만 바꾼다 (한글 입력 안 끊기게)
+    shopQuery = e.target.value;
+    clearTimeout(window.__shopTimer);
+    window.__shopTimer = setTimeout(() => { const box = document.getElementById("shop-sugg-box"); if (box) box.innerHTML = shopSuggHtml(); }, 150);
+    return;
+  }
   if (e.target.id !== "track-search") return;
   trackQuery = e.target.value;
   // 검색 칸은 그대로 두고 후보만 바꾼다 (화면을 통째로 다시 그리면 한글 입력이 끊긴다)
@@ -1395,7 +1493,21 @@ document.getElementById("app").addEventListener("click", (e) => {
   if (pk) { trackPeek = Number(pk.dataset.trackPeek); trackQuery = ""; renderTrack(); refreshTrackLive([trackPeek]); return; } // 미리 보기는 바로 지금 시세로
   if (e.target.closest("[data-peek-close]")) { trackPeek = null; renderTrack(); return; }
   // 트래킹 목록 + 미리 보는 재료까지 다시 받는다
-  if (e.target.closest("[data-track-live]")) { refreshTrackLive([...new Set([...tracked().map((t) => t.id), ...(trackPeek ? [trackPeek] : [])])]); return; }
+  if (e.target.closest("[data-track-live]")) { refreshTrackLive(trackView === "shop" ? shopIds() : [...new Set([...tracked().map((t) => t.id), ...(trackPeek ? [trackPeek] : [])])]); return; }
+  const tv = e.target.closest("[data-track-view]");
+  if (tv) { trackView = tv.dataset.trackView; save("ffxivTrackView", trackView); renderTrack(); return; }
+  const sa = e.target.closest("[data-shop-add]");
+  if (sa) { const rid = Number(sa.dataset.shopAdd); if (!SHOP.includes(rid)) SHOP.push(rid); saveShop(); shopQuery = ""; renderTrack(); return; }
+  const sd = e.target.closest("[data-shop-del]");
+  if (sd) { SHOP = SHOP.filter((x) => x !== Number(sd.dataset.shopDel)); saveShop(); renderTrack(); return; }
+  const sm = e.target.closest("[data-shop-mat]");
+  if (sm) { openMatPanel(Number(sm.dataset.shopMat), Number(sm.dataset.need) || 1); return; }
+  const st = e.target.closest("[data-shop-track]");
+  if (st) {
+    const list = tracked(), id = Number(st.dataset.shopTrack);
+    if (!list.some((t) => t.id === id)) { list.unshift({ id, qty: Number(st.dataset.need) || 1 }); saveTracked(list); }
+    renderTrack(); return;
+  }
   const rm = e.target.closest("[data-untrack]");
   if (rm) { saveTracked(tracked().filter((t) => t.id !== Number(rm.dataset.untrack))); renderTrack(); }
 });
@@ -2101,7 +2213,8 @@ window.addEventListener("storage", (e) => {
     if (st) { st.cart = load("ffxivCart", {}); st.done = load("ffxivCartDone", {}); st.qty = load("ffxivCartQty", {}); }
     window.dispatchEvent(new Event("ffxiv-cart"));
     if (["craft", "cart"].includes(page())) render();
-  } else if (e.key === "ffxivTrack") {
+  } else if (e.key === "ffxivTrack" || e.key === "ffxivShop") {
+    if (e.key === "ffxivShop") SHOP = load("ffxivShop", []);
     if (page() === "track") renderTrack(); else if (MP) renderMatPanel();
   } else if (e.key.startsWith("ffxivJournal")) {
     J = null; JUSE = null;

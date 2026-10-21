@@ -346,3 +346,10 @@ body.split-on > .side, body.split-on > .main, body.split-on > .side-toggle{displ
 /* 📋 트래킹 목록 팝업 (왼쪽에 띄울 자리가 없을 때) */
 .track-pop-btn{position:fixed;right:16px;bottom:16px;z-index:8;box-shadow:var(--shadow)}
 .track-float.track-pop{top:auto;right:16px;bottom:60px;width:min(260px,calc(100vw - 32px));max-height:min(60vh,520px);z-index:8;box-shadow:var(--shadow)}
+/* 🏪 재료 트래킹: 장사 품목별 보기 */
+.track .tabs.track-view{margin:var(--space-3) 0 var(--space-4)}
+.shop-card .table-wrap{margin-top:var(--space-3);box-shadow:none}
+.shop-card td{padding:7px 10px;vertical-align:middle}
+.shop-card tr.sub td{font-size:var(--fs-sm)}
+.shop-card tr.sub .mat-link{color:var(--text-muted)}
+.shop-card .cart-btn{padding:2px 10px;font-size:var(--fs-xs)}

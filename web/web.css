@@ -353,3 +353,8 @@ body.split-on > .side, body.split-on > .main, body.split-on > .side-toggle{displ
 .shop-card tr.sub td{font-size:var(--fs-sm)}
 .shop-card tr.sub .mat-link{color:var(--text-muted)}
 .shop-card .cart-btn{padding:2px 10px;font-size:var(--fs-xs)}
+.shop-import-btns{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:var(--space-2);font-size:var(--fs-sm)}
+.shop-import-btns .cart-btn{padding:3px 10px;font-size:var(--fs-sm)}
+.shop-import-btns .cart-btn.on{border-color:var(--primary);background:var(--primary-soft);color:var(--primary-strong)}
+.shop-import{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:var(--space-2);padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2)}
+.shop-import .j-cart{line-height:2}

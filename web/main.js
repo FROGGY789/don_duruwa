@@ -827,7 +827,7 @@ const tracked = () => load("ffxivTrack", null) ?? [{ id: 8026, qty: 99 }]; // �
 let trackTimer = null;
 // 🏪 나의 장사 품목: 레시피ID 목록. 재료 트래킹에서 품목(완성품)별로 1차·2차 재료를 모아 본다 (트래킹 목록이랑 같이 계정에 저장)
 let SHOP = load("ffxivShop", []);
-let trackView = load("ffxivTrackView", "mat"), shopQuery = "";
+let trackView = load("ffxivTrackView", "mat"), shopQuery = "", shopImport = null; // shopImport: 불러오기 칸 ("journal" | "sell")
 function pushTrackSync() {
   if (!who()) return;
   const at = Date.now();
@@ -1357,8 +1357,40 @@ const shopRows = (rid) => {
   return rows;
 };
 const shopIds = () => [...new Set(SHOP.flatMap((rid) => shopRows(rid).map((r) => r.id)))];
+// 장사 품목 불러오기 후보: 📒 제작일지에 적은 레시피 / 🧑‍💼 내 리테이너가 장터에 올린 템 + 🔔 판매 중 표시한 템
+async function shopImportList(kind) {
+  if (!JTREE) return [];
+  const out = new Map(); // 레시피ID → 설명
+  if (kind === "journal") {
+    await journalLoad();
+    const n = {};
+    for (const [, rid, k] of J.e) n[rid] = (n[rid] || 0) + k;
+    for (const rid of Object.keys(n).map(Number).sort((a, b) => n[b] - n[a])) if (JTREE.r[rid]) out.set(rid, `${n[rid]}회 만듦`);
+  } else {
+    const ridOf = new Map(Object.entries(JTREE.r).map(([rid, t]) => [t[0], Number(rid)]));
+    await fcSalesLoad().catch(() => null);
+    for (const [id, list] of (FCS && FCS.sales) || []) {
+      const mine = list.filter((x) => x.who === who());
+      if (!mine.length || !ridOf.has(id)) continue;
+      out.set(ridOf.get(id), mine.some((x) => x.by === "m") ? "🔔 판매 중 표시" : `리테이너 ${[...new Set(mine.map((x) => x.ret || charName(x.who)))].join(", ")}`);
+    }
+  }
+  return [...out].map(([rid, note]) => ({ rid, note, name: JTREE.n[JTREE.r[rid][0]] || `#${rid}` }));
+}
+async function shopImportHtml() {
+  const btn = (k, label) => `<button type="button" class="cart-btn${shopImport === k ? " on" : ""}" data-shop-import="${k}">${label}</button>`;
+  let panel = "";
+  if (shopImport) {
+    const list = await shopImportList(shopImport), fresh = list.filter((x) => !SHOP.includes(x.rid));
+    panel = `<div class="shop-import">${list.length ? `${fresh.length > 1 ? `<button type="button" class="cart-btn primary" data-shop-addall="${fresh.map((x) => x.rid).join(",")}">＋ 전부 추가 (${fresh.length})</button>` : ""}
+      ${list.map((x) => `<button type="button" class="j-cart" data-shop-add="${x.rid}"${SHOP.includes(x.rid) ? " disabled" : ""}>${esc(x.name)} <small>${esc(x.note)}</small>${SHOP.includes(x.rid) ? " ✓" : ""}</button>`).join("")}`
+      : `<span class="faint">${shopImport === "journal" ? "📒 제작일지에 적은 게 없다 개굴." : "지금 내 리테이너가 올려 둔 템이 없다 개굴. 🏰 우리 부대에서 리테이너 이름을 적어 두면 찾아준다 개굴."}</span>`}</div>`;
+  }
+  return `<div class="shop-import-btns"><span class="faint">불러오기</span>${btn("journal", "📒 나의 제작일지에서")}${btn("sell", "🧑‍💼 내 리테이너가 파는 것")}</div>${panel}`;
+}
 async function renderShopView(app) {
   await loadJTree();
+  const importHtml = await shopImportHtml();
   const on = new Set(tracked().map((t) => t.id)), ids = shopIds();
   const datas = new Map(await Promise.all(ids.map(async (id) => [id, withLive(id, await trackShard(id).then((sh) => sh[id]).catch(() => null))])));
   const liveAt = ids.map((id) => trackLive[id]?.at).filter(Boolean);
@@ -1399,6 +1431,7 @@ async function renderShopView(app) {
     <div class="track-add">
       <input id="shop-search" type="search" placeholder="🏪 장사하는 완성품 이름으로 추가 (예: 대형 무대, 바 카운터)" autocomplete="off" value="${esc(shopQuery)}">
       <div id="shop-sugg-box">${shopSuggHtml()}</div>
+      ${importHtml}
     </div>
     ${cards || `<div class="detail-hint">🐸 위에서 내가 장사하는 완성품을 검색해서 추가해라 개굴. 품목마다 1차·2차 재료를 모아서 지금 살 때인지 보여준다 개굴.</div>`}
   </section>`;
@@ -1496,6 +1529,10 @@ document.getElementById("app").addEventListener("click", (e) => {
   if (e.target.closest("[data-track-live]")) { refreshTrackLive(trackView === "shop" ? shopIds() : [...new Set([...tracked().map((t) => t.id), ...(trackPeek ? [trackPeek] : [])])]); return; }
   const tv = e.target.closest("[data-track-view]");
   if (tv) { trackView = tv.dataset.trackView; save("ffxivTrackView", trackView); renderTrack(); return; }
+  const si = e.target.closest("[data-shop-import]");
+  if (si) { shopImport = shopImport === si.dataset.shopImport ? null : si.dataset.shopImport; renderTrack(); return; }
+  const all = e.target.closest("[data-shop-addall]");
+  if (all) { for (const rid of all.dataset.shopAddall.split(",").map(Number)) if (!SHOP.includes(rid)) SHOP.push(rid); saveShop(); renderTrack(); return; }
   const sa = e.target.closest("[data-shop-add]");
   if (sa) { const rid = Number(sa.dataset.shopAdd); if (!SHOP.includes(rid)) SHOP.push(rid); saveShop(); shopQuery = ""; renderTrack(); return; }
   const sd = e.target.closest("[data-shop-del]");

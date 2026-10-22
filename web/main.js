@@ -1356,6 +1356,20 @@ const shopRows = (rid) => {
   if (t) for (let i = 1; i + 2 < t.length; i += 3) rows.push({ id: t[i], amt: t[i + 1], depth: t[i + 2] });
   return rows;
 };
+// 재료 표시: ⛏/🌿 언제든 캔다 · ⛏⏰/🌿⏰ 정해진 시간에만 · 💰 군표로 바꾼다 · 🟣 제작자·채집가 화폐(자화·등화)로 바꾼다
+function shopMarks(id) {
+  const g = JTREE && JTREE.g && JTREE.g[id], x = (JTREE && JTREE.x && JTREE.x[id]) || [];
+  let out = "";
+  if (g) {
+    const [jobs, lv, timed] = g;
+    out += jobs.split("·").map((j) => ` <span class="gather-mark ${j === "광부" ? "mine" : "botany"}${timed ? " timed" : ""}" data-tip="${esc(j)} Lv${lv} 로 ${timed ? "정해진 시간에만" : "언제든"} 캘 수 있다 개굴">${j === "광부" ? "⛏" : "🌿"}${timed ? "⏰" : ""}</span>`).join("");
+  }
+  const seal = x.filter((o) => o[0] === "seal"), scrip = x.filter((o) => o[0] === "scrip");
+  const tip = (list) => list.map((o) => `${o[1]} ${o[2].toLocaleString("ko-KR")}개${o[3] > 1 ? `로 ${o[3]}개` : ""}`).join(" · ");
+  if (seal.length) out += ` <span class="ex-mark seal" data-tip="${esc(`군표로 바꿀 수 있다 개굴: ${tip(seal)}`)}">💰</span>`;
+  if (scrip.length) out += ` <span class="ex-mark scrip" data-tip="${esc(`제작자·채집가 화폐로 바꿀 수 있다 개굴: ${tip(scrip)}`)}">🟣</span>`;
+  return out;
+}
 const shopIds = () => [...new Set(SHOP.flatMap((rid) => shopRows(rid).map((r) => r.id)))];
 // 장사 품목 불러오기 후보: 📒 제작일지에 적은 레시피 / 🧑‍💼 내 리테이너가 장터에 올린 템 + 🔔 판매 중 표시한 템
 async function shopImportList(kind) {
@@ -1406,7 +1420,7 @@ async function renderShopView(app) {
       const made = rows[i + 1] && rows[i + 1].depth > r.depth; // 밑에 하위 재료가 있으면 만들 수 있는 중간재료
       const name = JTREE.n[r.id] || trackNames.get(r.id) || `#${r.id}`;
       return `<tr class="${r.depth ? "sub" : ""}">
-        <td style="padding-left:${10 + r.depth * 22}px">${r.depth ? '<span class="tree">└</span>' : ""}<button type="button" class="mat-link" data-shop-mat="${r.id}" data-need="${r.amt}">${esc(name)}</button>${made ? ' <small class="faint">🔨 아래 재료로 만든다</small>' : ""}</td>
+        <td style="padding-left:${10 + r.depth * 22}px">${r.depth ? '<span class="tree">└</span>' : ""}<button type="button" class="mat-link" data-shop-mat="${r.id}" data-need="${r.amt}">${esc(name)}</button>${shopMarks(r.id)}${made ? ' <small class="faint">🔨 아래 재료로 만든다</small>' : ""}</td>
         <td class="num">${r.amt}</td>
         <td>${a ? `<span class="signal ${a.signal.kind}" data-tip="${esc(a.signal.text)}">${a.signal.icon} ${esc(a.signal.label)}</span>` : '<span class="dash">-</span>'}</td>
         <td class="num">${best ? `${gil(best.min)} <small class="faint">${esc(best.name)}</small>` : '<span class="dash">-</span>'}</td>

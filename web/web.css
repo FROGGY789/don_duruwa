@@ -358,3 +358,6 @@ body.split-on > .side, body.split-on > .main, body.split-on > .side-toggle{displ
 .shop-import-btns .cart-btn.on{border-color:var(--primary);background:var(--primary-soft);color:var(--primary-strong)}
 .shop-import{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:var(--space-2);padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2)}
 .shop-import .j-cart{line-height:2}
+.ex-mark{display:inline-block;font-size:var(--fs-xs);line-height:1;padding:2px 4px;border-radius:var(--radius-pill);cursor:help}
+.ex-mark.seal{background:var(--warning-soft)}
+.ex-mark.scrip{background:var(--surface-2)}

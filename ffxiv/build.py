@@ -326,7 +326,7 @@ def combine(nq, hq):
     return rows, details, badges.items
 
 
-def journal_tree(gd, recipe_ids):
+def journal_tree(gd, recipe_ids, offers=()):
     """📒 제작일지 '어디에 썼나' 용: 레시피마다 [완성품ID, 재료ID, 1회 수량, 깊이, ...] (만들 수 있는 재료는 3단계까지 펼침).
     화면이 레시피 상세 조각(수십 MB)을 다 받지 않아도 되게 미리 펼쳐 둔다. 크리스탈류(ID 20 미만)는 뺀다."""
     by_id = {rc.id: rc for rc in gd.recipes}
@@ -350,7 +350,19 @@ def journal_tree(gd, recipe_ids):
         names[rc.result_id] = gd.name(rc.result_id)
         walk(rc, 0, {rc.result_id}, row)
         out[rid] = row
-    return {"n": names, "r": out}
+    # 재료 표시용: 채집 [직업들, 레벨, 시간 한정 여부] · 교환 [[화폐 종류(군표/화폐), 화폐 이름, 가격, 받는 개수], ...]
+    gather, exch = {}, {}
+    for iid in names:
+        g = gd.gather.get(iid)
+        if g:
+            gather[iid] = ["·".join(g.jobs or (g.job,)), g.level, 1 if g.timed else 0]
+    for o in offers:
+        if o.item_id in names and o.group in ("군표", "제작자·채집가 화폐") and o.price != 999:  # 999 는 게임 데이터의 자리 채우기 값
+            kind = "seal" if o.group == "군표" else "scrip"
+            lst = exch.setdefault(o.item_id, [])
+            if not any(x[1] == o.currency for x in lst):
+                lst.append([kind, o.currency, o.price, o.amount])
+    return {"n": names, "r": out, "g": gather, "x": exch}
 
 
 def write_page(out, name, summary, details, badges):
@@ -499,7 +511,7 @@ def main():
             write_page(data, f"{page}-{key}", *made[key])
         write_page(data, f"{page}-all", *combine(made["nq"], made["hq"]))
         if page == "craft":
-            write(data / "jtree.json", journal_tree(gd, {r["id"] for r in made["nq"][0] + made["hq"][0]}))
+            write(data / "jtree.json", journal_tree(gd, {r["id"] for r in made["nq"][0] + made["hq"][0]}, all_offers))
         if page == "craft":  # 📈 재료 트래킹 '쓰이는 곳' 정렬용: 완성품 개당 순수익 (NQ·HQ 중 큰 것, 통합 시세)
             for r in made["nq"][0] + made["hq"][0]:
                 sell = r["v"]["dc"][0]

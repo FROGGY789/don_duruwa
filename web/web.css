@@ -361,3 +361,5 @@ body.split-on > .side, body.split-on > .main, body.split-on > .side-toggle{displ
 .ex-mark{display:inline-block;font-size:var(--fs-xs);line-height:1;padding:2px 4px;border-radius:var(--radius-pill);cursor:help}
 .ex-mark.seal{background:var(--warning-soft)}
 .ex-mark.scrip{background:var(--surface-2)}
+.jump-fold{display:block;width:100%;background:none;border:0;padding:0;text-align:left;font:inherit;cursor:pointer}
+.jump-fold:hover{color:var(--primary)}

@@ -1408,6 +1408,7 @@ async function renderShopView(app) {
   const on = new Set(tracked().map((t) => t.id)), ids = shopIds();
   const datas = new Map(await Promise.all(ids.map(async (id) => [id, withLive(id, await trackShard(id).then((sh) => sh[id]).catch(() => null))])));
   const liveAt = ids.map((id) => trackLive[id]?.at).filter(Boolean);
+  const shopJump = [];
   const cards = SHOP.map((rid) => {
     const t = JTREE && JTREE.r[rid];
     if (!t) return "";
@@ -1427,7 +1428,8 @@ async function renderShopView(app) {
         <td class="num">${best && best.med7 != null ? gil(best.med7) : '<span class="dash">-</span>'}</td>
         <td>${on.has(r.id) ? '<span class="faint">✓ 트래킹 중</span>' : `<button type="button" class="cart-btn" data-shop-track="${r.id}" data-need="${r.amt}">+ 트래킹</button>`}</td></tr>`;
     }).join("");
-    return `<section class="track-card shop-card">
+    shopJump.push({ id: rid, name: JTREE.n[t[0]] || `#${rid}`, icon: nBuy ? "🟢" : "🏪" });
+    return `<section class="track-card shop-card" id="shop-${rid}">
       <div class="track-head"><h2>🏪 ${esc(JTREE.n[t[0]] || "")}</h2>
         <span class="faint">재료 ${rows.length}개${nBuy ? ` · 🟢 지금 살 때 ${nBuy}개` : ""}</span>
         <button type="button" class="chip-x" data-shop-del="${rid}" title="장사 품목에서 빼기">✕</button></div>
@@ -1450,7 +1452,8 @@ async function renderShopView(app) {
     ${cards || `<div class="detail-hint">🐸 위에서 내가 장사하는 완성품을 검색해서 추가해라 개굴. 품목마다 1차·2차 재료를 모아서 지금 살 때인지 보여준다 개굴.</div>`}
   </section>`;
   if (caret != null) { const el = app.querySelector("#shop-search"); el.focus(); el.setSelectionRange(caret, caret); }
-  placeTrackFloat();
+  trackJumpList = shopJump; // 왼쪽 목록도 장사 품목으로
+  refreshJumpLists();
 }
 // 넓은 화면이면 목록을 본문 왼쪽 빈 곳에 띄워 둔다 (스크롤해도 따라온다). 자리가 없으면 사이드바에
 function placeTrackFloat() {
@@ -1482,19 +1485,42 @@ function placeTrackPop(show) {
     btn.addEventListener("click", () => { trackPopOpen = !trackPopOpen; save("ffxivTrackPop", trackPopOpen); placeTrackPop(true); });
     document.body.appendChild(btn);
   }
-  btn.textContent = trackPopOpen ? "✕ 트래킹 목록 닫기" : `📋 트래킹 목록 ${trackJumpList.length}`;
+  const what = trackView === "shop" ? "장사 품목" : "트래킹 목록";
+  btn.textContent = trackPopOpen ? `✕ ${what} 닫기` : `${trackView === "shop" ? "🏪" : "📋"} ${what} ${trackJumpList.length}`;
   if (!trackPopOpen) { box?.remove(); return; }
   if (!box) { box = document.createElement("aside"); box.id = "track-pop"; box.className = "track-float track-pop"; document.body.appendChild(box); }
   box.innerHTML = trackJumpHtml();
 }
 let trackJumpList = [], trackPeek = null;
+// 목록 제목을 누르면 접었다 폈다 (기억). 🏪 장사 품목별 보기에선 품목 목록 (누르면 그 품목 카드로 스크롤)
+let jumpFold = load("ffxivJumpFold", false);
 function trackJumpHtml() {
   if (!trackJumpList.length) return "";
-  return `<div class="sb-title">트래킹 중인 재료 ${trackJumpList.length}</div>
-    <nav class="nav track-nav">${trackJumpList.map((x) => `<div class="track-nav-row"><a href="#track" data-track-jump="${x.id}">${x.icon} ${esc(x.name)}</a>
-      <button type="button" class="chip-x" data-side-untrack="${x.id}" title="트래킹에서 빼기" aria-label="${esc(x.name)} 트래킹에서 빼기">✕</button></div>`).join("")}</nav>`;
+  const shop = trackView === "shop";
+  const title = `<button type="button" class="sb-title jump-fold" data-jump-fold="1" title="${jumpFold ? "펴기" : "접기"}">${jumpFold ? "▸" : "▾"} ${shop ? "🏪 장사 품목" : "트래킹 중인 재료"} ${trackJumpList.length}</button>`;
+  if (jumpFold) return title;
+  return `${title}
+    <nav class="nav track-nav">${trackJumpList.map((x) => `<div class="track-nav-row"><a href="#track" ${shop ? `data-shop-jump="${x.id}"` : `data-track-jump="${x.id}"`}>${x.icon} ${esc(x.name)}</a>
+      <button type="button" class="chip-x" ${shop ? `data-shop-del="${x.id}" title="장사 품목에서 빼기"` : `data-side-untrack="${x.id}" title="트래킹에서 빼기"`} aria-label="${esc(x.name)} 빼기">✕</button></div>`).join("")}</nav>`;
+}
+// 목록이 그려진 곳(사이드바·왼쪽 띄움·팝업)을 다 새로 그린다
+function refreshJumpLists() {
+  const box = document.querySelector("#side .track-jump");
+  if (box) box.innerHTML = trackJumpHtml();
+  placeTrackFloat();
 }
 const onTrackListClick = (e) => {
+  if (e.target.closest("[data-jump-fold]")) { jumpFold = !jumpFold; save("ffxivJumpFold", jumpFold); refreshJumpLists(); return; }
+  const sj = e.target.closest("[data-shop-jump]");
+  if (sj) {
+    e.preventDefault();
+    const card = document.getElementById(`shop-${sj.dataset.shopJump}`);
+    if (card) { card.scrollIntoView({ behavior: "smooth", block: "start" }); card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash"); }
+    document.body.classList.remove("side-open");
+    return;
+  }
+  const sdel = e.target.closest("#side [data-shop-del], #track-float [data-shop-del], #track-pop [data-shop-del]");
+  if (sdel) { SHOP = SHOP.filter((x) => x !== Number(sdel.dataset.shopDel)); saveShop(); renderTrack(); return; }
   const rm = e.target.closest("[data-side-untrack]");
   if (rm) { saveTracked(tracked().filter((t) => t.id !== Number(rm.dataset.sideUntrack))); renderTrack(); return; }
   const j = e.target.closest("[data-track-jump]");

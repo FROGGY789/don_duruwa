@@ -179,10 +179,10 @@ function applyMakes(d, resultAmount) {
   const choose = (n, seen) => {
     const alt = alts[n.id], want = MAKE[n.id], made = n.source === "직접 제작";
     // 바꿔 볼 수 있는 쪽 (상세 표 버튼용)
-    if (alt) n.other = { to: made ? "buy" : "craft", unit: alt.unit, src: alt.src };
+    if (alt) n.other = { to: made ? "buy" : "craft", unit: alt.unit, src: alt.src, st: alt.st };
     if (alt && want && (want === "craft") !== made && !seen.has(n.id)) {
       changed = true;
-      const back = { to: made ? "craft" : "buy", unit: n.unit, src: n.source };
+      const back = { to: made ? "craft" : "buy", unit: n.unit, src: n.source, st: alt.st };
       if (want === "buy") Object.assign(n, { source: alt.src, unit: alt.unit, world: alt.world || "", sold: alt.sold, listings: alt.listings, ra: undefined, kids: [] });
       else Object.assign(n, { source: "직접 제작", unit: alt.unit, world: "", ra: alt.ra, kids: tree(alt.kids || []) });
       n.other = back;

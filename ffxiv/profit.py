@@ -291,12 +291,15 @@ class Calculator:
         price, note = self.market_buy_price(item_id, need)
         if price is not None:
             options.append(CostNode(item_id, need, price * (1 + self.buyer_tax), "거래소", note))
+        star_crafts = []  # ★ 레시피: 추천은 안 하지만 화면에서 '직접 만들기' 로 고를 수는 있게 (장비·비전서가 있는 사람용)
         if item_id not in stack:
             for r in self.gd.recipes_by_result.get(item_id, []):
-                if can_craft_intermediate(r, self.cfg, self.job_levels):
-                    crafted = self.craft(r, math.ceil(need / r.result_amount), stack + (item_id,))
-                    if crafted.unit_cost is not None:
-                        options.append(crafted)
+                star = not can_craft_intermediate(r, self.cfg, self.job_levels)
+                if star and not (r.stars and can_craft_intermediate(r, self.cfg, self.job_levels, allow_stars=True)):
+                    continue
+                crafted = self.craft(r, math.ceil(need / r.result_amount), stack + (item_id,))
+                if crafted.unit_cost is not None:
+                    (star_crafts if star else options).append(crafted)
 
         buys = [n for n in options if n.source != "직접 제작"]
         crafts = [n for n in options if n.source == "직접 제작"]
@@ -307,6 +310,8 @@ class Calculator:
             node = CostNode(**{**node.__dict__, "alt": other})  # 메모끼리 alt 가 엉키지 않게 새로
         else:
             node = buy or made or CostNode(item_id, need)
+        if star_crafts and node.alt is None and node.source != "직접 제작" and node.unit_cost is not None:
+            node = CostNode(**{**node.__dict__, "alt": min(star_crafts, key=lambda n: n.unit_cost)})
         self._memo[key] = node
         return node
 

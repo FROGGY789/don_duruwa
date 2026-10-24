@@ -296,9 +296,9 @@ def target_recipes(gd, cfg, include_all, level_min, level_max, job_levels=None):
             yield r
 
 
-def can_craft_intermediate(recipe, cfg, job_levels=None):
-    """중간재료를 직접 만들 수 있는지: 내 레벨 이하, 별 없음, 전문/고난도 아님."""
-    if recipe.expert or recipe.specialist or recipe.stars > 0:
+def can_craft_intermediate(recipe, cfg, job_levels=None, allow_stars=False):
+    """중간재료를 직접 만들 수 있는지: 내 레벨 이하, 별 없음(allow_stars 면 별도 됨), 전문/고난도 아님."""
+    if recipe.expert or recipe.specialist or (recipe.stars > 0 and not allow_stars):
         return False
     if recipe.secret_book and not cfg.get("allow_secret_recipe_intermediates", False):
         return False

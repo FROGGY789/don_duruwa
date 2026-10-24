@@ -291,11 +291,11 @@ class Calculator:
         price, note = self.market_buy_price(item_id, need)
         if price is not None:
             options.append(CostNode(item_id, need, price * (1 + self.buyer_tax), "거래소", note))
-        star_crafts = []  # ★ 레시피: 추천은 안 하지만 화면에서 '직접 만들기' 로 고를 수는 있게 (장비·비전서가 있는 사람용)
+        star_crafts = []  # ★·비전서 레시피: 추천은 안 하지만 화면에서 '직접 만들기' 로 고를 수는 있게 (장비·비전서가 있는 사람용)
         if item_id not in stack:
             for r in self.gd.recipes_by_result.get(item_id, []):
                 star = not can_craft_intermediate(r, self.cfg, self.job_levels)
-                if star and not (r.stars and can_craft_intermediate(r, self.cfg, self.job_levels, allow_stars=True)):
+                if star and not can_craft_intermediate(r, self.cfg, self.job_levels, allow_stars=True):
                     continue
                 crafted = self.craft(r, math.ceil(need / r.result_amount), stack + (item_id,))
                 if crafted.unit_cost is not None:

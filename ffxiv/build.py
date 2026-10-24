@@ -166,7 +166,8 @@ def craft_entry(gd, cfg, calc, r, recipe, tree, badges):
             if a is not None and a.unit_cost is not None and child.item_id not in alts:
                 if a.source == "직접 제작":
                     alts[child.item_id] = {"src": a.source, "unit": a.unit_cost, "ra": a.recipe.result_amount, "kids": mat_rows(gd, calc, a),
-                                           **({"st": a.recipe.stars} if a.recipe.stars else {})}
+                                           **({"st": a.recipe.stars} if a.recipe.stars else {}),
+                                           **({"bk": a.recipe.secret_book} if a.recipe.secret_book else {})}
                     collect(a)
                 else:
                     st = calc.stats(a.item_id, world=calc.buy_world)

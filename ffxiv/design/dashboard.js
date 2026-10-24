@@ -801,8 +801,8 @@ function renderCartPage(d) {
       // 만들 수 있는 중간재료: ☑ 직접 만들기 (끄면 산다). 처음 추천으로 돌아가면 내 선택은 지운다
       const orig = m.picked ? (made ? "buy" : "craft") : (made ? "craft" : "buy");
       const check = d.setMake && m.other && m.other.unit != null
-        ? `<label class="cp-make" data-tip="${m.other.st ? `${"★".repeat(m.other.st)} 레시피라 장비·비전서가 있어야 만들 수 있어서 추천은 안 했다 개굴. 만들 수 있으면 체크해라 개굴. ` : ""}체크하면 직접 만들고, 끄면 거래소에서 산다 개굴. 모든 레시피에 같이 적용된다 개굴"><input type="checkbox" data-make-check="${m.id}" data-orig="${orig}"${made ? " checked" : ""}>
-          ${m.other.st ? `<span class="stars">${"★".repeat(m.other.st)}</span> ` : ""}🔨 직접 만들기 <span class="faint">(${made ? `사면 ${gil(m.other.unit)}` : `만들면 ${gil(m.other.unit)}`})</span></label>` : "";
+        ? `<label class="cp-make" data-tip="${m.other.st || m.other.bk ? `${m.other.bk ? `📕 ${m.other.bk} 가 있어야 하는` : `${"★".repeat(m.other.st)}`} 레시피라 추천은 안 했다 개굴. 만들 수 있으면 체크해라 개굴. ` : ""}체크하면 직접 만들고, 끄면 거래소에서 산다 개굴. 모든 레시피에 같이 적용된다 개굴"><input type="checkbox" data-make-check="${m.id}" data-orig="${orig}"${made ? " checked" : ""}>
+          ${m.other.st ? `<span class="stars">${"★".repeat(m.other.st)}</span> ` : ""}${m.other.bk ? "📕 " : ""}🔨 직접 만들기 <span class="faint">(${made ? `사면 ${gil(m.other.unit)}` : `만들면 ${gil(m.other.unit)}`})</span></label>` : "";
       // 사는 중간재료도 뭘로 만드는지 └ 로 (만들 때 필요한 수량, 흐리게)
       const rawCrafts = !made && m.raw ? Math.ceil(need / (m.raw.ra || 1) - 1e-9) : 0;
       // 사는 중간재료를 만들면 들어갈 것: 2차 ㄴ 1차 ㄴ 원재료 (흐리게). 그 안의 1차도 체크하면 위까지 같이 만들기로

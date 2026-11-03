@@ -790,11 +790,36 @@ function subseqSpan(hay, q) { // q 의 글자가 hay 에 순서대로 다 나오
 const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
 const choKey = (k) => { let o = ""; for (const ch of k) { const c = ch.charCodeAt(0); o += c >= 0xac00 && c <= 0xd7a3 ? CHO[((c - 0xac00) / 588) | 0] : ch; } return o; };
 const onlyCho = (q) => /^[ㄱ-ㅎ]+$/.test(q);
-function makeIndex(pairs) { return pairs.map(([id, n]) => { const k = searchKey(n); return [id, n, k, choKey(k)]; }); }
-let trackIdx = null, trackIdxN = 0;
+// 색인은 화면을 연 뒤 한가할 때 조금씩(8ms 씩) 미리 만들어 둔다 → 첫 글자를 칠 때 멈추지 않게
+const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 300 }) : setTimeout(f, 0));
+const IDX = {}; // 이름 → {pairs 원본 수, done 색인, part 만드는 중인 것}
+function warmIndex(name, size, getPairs, onDone) {
+  const cur = IDX[name];
+  if (cur && cur.n === size) return; // 이미 있거나 만드는 중
+  const pairs = getPairs(), st = (IDX[name] = { n: size, done: cur && cur.done, part: [] });
+  let i = 0;
+  const step = () => {
+    if (IDX[name] !== st) return; // 더 새로 시작한 게 있으면 그만
+    const end = performance.now() + 8;
+    while (i < pairs.length && performance.now() < end) { const [id, n] = pairs[i++]; const k = searchKey(n); st.part.push([id, n, k, choKey(k)]); }
+    if (i < pairs.length) return idle(step);
+    st.done = st.part; st.part = null;
+    if (onDone) onDone();
+  };
+  idle(step);
+}
+// 다 만들어진 색인 (아직이면 만든 데까지 + 지난번 것)
+const indexOf = (name) => { const st = IDX[name]; return st ? (st.part ? st.done || st.part : st.done) : null; };
+function warmTrackIndex() {
+  if (!trackNames) return;
+  warmIndex("track", trackNames.size, () => [...trackNames], () => { // 다 되면 치고 있던 검색 후보를 새로
+    const box = document.getElementById("track-sugg-box");
+    if (box && trackQuery.trim()) box.innerHTML = trackSuggHtml();
+  });
+}
 function trackIndex() {
-  if (!trackIdx || trackIdxN !== trackNames.size) { trackIdx = makeIndex([...trackNames]); trackIdxN = trackNames.size; }
-  return trackIdx;
+  warmTrackIndex();
+  return indexOf("track") || [];
 }
 // 색인에서 찾기: 이름에 그대로 들어 있거나 · 띄어 쓴 조각이 다 들어 있거나 · 초성만 쳤으면 초성으로.
 // 결과가 적으면 글자가 순서대로 들어 있는 것도 '혹시?' 로 (오타 조금). 점수는 한 번만 매기고 위 12개만 뽑는다
@@ -815,7 +840,7 @@ function searchIndexed(idx, query, rankBias = () => 0, limit = 12) {
   }
   scored.sort((a, b) => a[1] - b[1] || a[2] - b[2]);
   let hits = scored.slice(0, limit).map(([x]) => [x[0], x[1], false]);
-  if (hits.length < limit && q.length >= 3 && !cho) {
+  if (!hits.length && q.length >= 3 && !cho) { // 그대로 들어 있는 게 하나도 없을 때만 (오타) — 전부 한 번 더 훑어서 무겁다
     const seen = new Set(hits.map((x) => x[0])), fz = [], max = Math.ceil(q.length * 1.6);
     for (const x of idx) {
       if (seen.has(x[0]) || x[2].indexOf(q[0]) < 0) continue;
@@ -1325,6 +1350,7 @@ async function renderTrack() {
     }
   }
   await loadTrackMore();
+  warmTrackIndex(); // 검색 색인을 미리 (한가할 때 조금씩)
   if (trackView === "shop") return renderShopView(app);
   const list = tracked();
   await journalUseMap().catch(() => null); // 📒 내가 만든 것 표시용
@@ -1370,15 +1396,18 @@ async function loadJTree() {
   if (!JTREE) JTREE = await getJSON("data/jtree.json").catch(() => null);
   return JTREE;
 }
-// 장사 품목 검색 후보 (완성품 이름, 같은 이름은 하나만)
-let shopProducts = null;
+// 장사 품목 검색 후보 (완성품 이름, 같은 이름은 하나만) — 색인은 화면 열 때 미리
+function warmShopIndex() {
+  if (!JTREE) return;
+  warmIndex("shop", Object.keys(JTREE.r).length, () => {
+    const seen = new Set();
+    return Object.entries(JTREE.r).map(([rid, t]) => [Number(rid), JTREE.n[t[0]] || ""]).filter(([, n]) => n && !seen.has(n) && seen.add(n));
+  }, () => { const box = document.getElementById("shop-sugg-box"); if (box && shopQuery.trim()) box.innerHTML = shopSuggHtml(); });
+}
 function shopSuggHtml() {
   if (!shopQuery.trim() || !JTREE) return "";
-  if (!shopProducts) {
-    const seen = new Set();
-    shopProducts = makeIndex(Object.entries(JTREE.r).map(([rid, t]) => [Number(rid), JTREE.n[t[0]] || ""]).filter(([, n]) => n && !seen.has(n) && seen.add(n)));
-  }
-  const { hits, tooShort } = searchIndexed(shopProducts, shopQuery);
+  warmShopIndex();
+  const { hits, tooShort } = searchIndexed(indexOf("shop") || [], shopQuery);
   if (tooShort) return `<div class="track-sugg"><span class="faint">한 글자 더 쳐라 개굴 (초성만 쳐도 된다 개굴)</span></div>`;
   if (!hits.length) return `<div class="track-sugg"><span class="faint">그런 완성품은 없다 개굴.</span></div>`;
   return `<div class="track-sugg">${hits.map(([rid, n]) => `<button type="button" data-shop-add="${rid}"${SHOP.includes(rid) ? " disabled" : ""}>${esc(n)}${SHOP.includes(rid) ? " ✓" : ""}</button>`).join("")}</div>`;
@@ -1437,6 +1466,7 @@ async function shopImportHtml() {
 }
 async function renderShopView(app) {
   await loadJTree();
+  warmShopIndex();
   const importHtml = await shopImportHtml();
   const on = new Set(tracked().map((t) => t.id)), ids = shopIds();
   const datas = new Map(await Promise.all(ids.map(async (id) => [id, withLive(id, await trackShard(id).then((sh) => sh[id]).catch(() => null))])));

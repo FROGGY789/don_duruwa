@@ -785,24 +785,58 @@ function subseqSpan(hay, q) { // q 의 글자가 hay 에 순서대로 다 나오
   }
   return best;
 }
-function trackSuggHtml() {
-  const q = searchKey(trackQuery), parts = trackQuery.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!q || !trackNames) return "";
-  const list = tracked(), all = [...trackNames].map(([id, n]) => [id, n, searchKey(n)]);
-  const direct = all.filter(([, , k]) => k.includes(q) || (parts.length > 1 && parts.every((p) => k.includes(p))))
-    .sort((a, b) => (!a[2].startsWith(q)) - (!b[2].startsWith(q)) || (!a[2].includes(q)) - (!b[2].includes(q)) || isMore(a[0]) - isMore(b[0]) || a[1].length - b[1].length);
-  let hits = direct.slice(0, 12).map((x) => [x[0], x[1], false]);
-  if (hits.length < 12 && q.length >= 3) {
-    const seen = new Set(hits.map((x) => x[0]));
-    const fuzzy = all.filter(([id]) => !seen.has(id)).map(([id, n, k]) => [id, n, subseqSpan(k, q)])
-      .filter((x) => x[2] <= Math.ceil(q.length * 1.6)).sort((a, b) => a[2] - b[2] || a[1].length - b[1].length);
-    hits = hits.concat(fuzzy.slice(0, 12 - hits.length).map((x) => [x[0], x[1], true]));
+// 🔍 검색 색인: 이름마다 [ID, 이름, 찾기용 키(소문자·띄어쓰기 없음), 초성] 을 한 번만 만들어 둔다
+// (글자 칠 때마다 1만7천 개 이름을 다시 다듬으면 한글 입력이 버벅인다)
+const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+const choKey = (k) => { let o = ""; for (const ch of k) { const c = ch.charCodeAt(0); o += c >= 0xac00 && c <= 0xd7a3 ? CHO[((c - 0xac00) / 588) | 0] : ch; } return o; };
+const onlyCho = (q) => /^[ㄱ-ㅎ]+$/.test(q);
+function makeIndex(pairs) { return pairs.map(([id, n]) => { const k = searchKey(n); return [id, n, k, choKey(k)]; }); }
+let trackIdx = null, trackIdxN = 0;
+function trackIndex() {
+  if (!trackIdx || trackIdxN !== trackNames.size) { trackIdx = makeIndex([...trackNames]); trackIdxN = trackNames.size; }
+  return trackIdx;
+}
+// 색인에서 찾기: 이름에 그대로 들어 있거나 · 띄어 쓴 조각이 다 들어 있거나 · 초성만 쳤으면 초성으로.
+// 결과가 적으면 글자가 순서대로 들어 있는 것도 '혹시?' 로 (오타 조금). 점수는 한 번만 매기고 위 12개만 뽑는다
+function searchIndexed(idx, query, rankBias = () => 0, limit = 12) {
+  const q = searchKey(query), parts = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!q || /^[\u3131-\u318e]$/.test(q)) return { hits: [], total: 0, tooShort: !!q }; // 'ㅋ' 하나만 쳤을 땐 안 찾는다
+  const cho = onlyCho(q), scored = [];
+  for (const x of idx) {
+    const k = cho ? x[3] : x[2], at = k.indexOf(q);
+    if (at >= 0) scored.push([x, (at === 0 ? 0 : 2) + rankBias(x[0]), x[1].length]);
+    else if (!cho && parts.length > 1 && parts.every((p) => k.includes(p))) scored.push([x, 4 + rankBias(x[0]), x[1].length]);
   }
+  const total = scored.length;
+  // 한글 조합 중 끝 글자에 받침이 잠깐 붙은 상태(코크 치는 중의 '콬')면 받침을 떼고 다시 찾는다
+  if (!total && !cho) {
+    const c = q.charCodeAt(q.length - 1), jong = c >= 0xac00 && c <= 0xd7a3 ? (c - 0xac00) % 28 : 0;
+    if (jong) return searchIndexed(idx, query.trimEnd().slice(0, -1) + String.fromCharCode(c - jong), rankBias, limit);
+  }
+  scored.sort((a, b) => a[1] - b[1] || a[2] - b[2]);
+  let hits = scored.slice(0, limit).map(([x]) => [x[0], x[1], false]);
+  if (hits.length < limit && q.length >= 3 && !cho) {
+    const seen = new Set(hits.map((x) => x[0])), fz = [], max = Math.ceil(q.length * 1.6);
+    for (const x of idx) {
+      if (seen.has(x[0]) || x[2].indexOf(q[0]) < 0) continue;
+      const span = subseqSpan(x[2], q);
+      if (span <= max) fz.push([x, span]);
+    }
+    fz.sort((a, b) => a[1] - b[1] || a[0][1].length - b[0][1].length);
+    hits = hits.concat(fz.slice(0, limit - hits.length).map(([x]) => [x[0], x[1], true]));
+  }
+  return { hits, total, tooShort: false };
+}
+function trackSuggHtml() {
+  if (!trackQuery.trim() || !trackNames) return "";
+  const { hits, total, tooShort } = searchIndexed(trackIndex(), trackQuery, (id) => (isMore(id) ? 1 : 0));
+  if (tooShort) return `<div class="track-sugg"><span class="faint">한 글자 더 쳐라 개굴 (초성만 쳐도 된다 개굴: ㅋㅋㅅ → 코크스)</span></div>`;
   if (!hits.length) return `<div class="track-sugg"><span class="faint">그런 이름은 없다 개굴.</span></div>`;
+  const list = tracked();
   return `<div class="track-sugg">${hits.map(([id, n, fz]) => {
     const on = list.some((t) => t.id === id), more = isMore(id);
     return `<button type="button" data-track-peek="${id}"${on ? " disabled" : ""}${more ? ' title="재료가 아니라 매시간은 안 받는 템이다 개굴. 누르면 지금 시세를 바로 받아 온다 개굴"' : fz ? ' title="비슷한 이름이다 개굴"' : ""}>${fz ? '<small class="faint">혹시?</small> ' : ""}${esc(n)}${more ? ' <small class="faint">⚡</small>' : ""}${on ? " ✓" : ""}</button>`;
-  }).join("")}${direct.length > 12 ? ` <small class="faint">외 ${direct.length - 12}개 더 있다 개굴. 더 쳐 봐라 개굴</small>` : ""}</div>`;
+  }).join("")}${total > 12 ? ` <small class="faint">외 ${total - 12}개 더 있다 개굴. 더 쳐 봐라 개굴</small>` : ""}</div>`;
 }
 // 받아 온 거래 기록 → 트래킹 기록 모양 [MM-DD, {서버: [중앙값, 수량, 건수]}, {서버: 그날 최저 매물}]
 function liveHistory(entries, w) {
@@ -1339,14 +1373,13 @@ async function loadJTree() {
 // 장사 품목 검색 후보 (완성품 이름, 같은 이름은 하나만)
 let shopProducts = null;
 function shopSuggHtml() {
-  const q = searchKey(shopQuery);
-  if (!q || !JTREE) return "";
+  if (!shopQuery.trim() || !JTREE) return "";
   if (!shopProducts) {
     const seen = new Set();
-    shopProducts = Object.entries(JTREE.r).map(([rid, t]) => [Number(rid), JTREE.n[t[0]] || ""]).filter(([, n]) => n && !seen.has(n) && seen.add(n));
+    shopProducts = makeIndex(Object.entries(JTREE.r).map(([rid, t]) => [Number(rid), JTREE.n[t[0]] || ""]).filter(([, n]) => n && !seen.has(n) && seen.add(n)));
   }
-  const hits = shopProducts.filter(([, n]) => searchKey(n).includes(q))
-    .sort((a, b) => (!searchKey(a[1]).startsWith(q)) - (!searchKey(b[1]).startsWith(q)) || a[1].length - b[1].length).slice(0, 12);
+  const { hits, tooShort } = searchIndexed(shopProducts, shopQuery);
+  if (tooShort) return `<div class="track-sugg"><span class="faint">한 글자 더 쳐라 개굴 (초성만 쳐도 된다 개굴)</span></div>`;
   if (!hits.length) return `<div class="track-sugg"><span class="faint">그런 완성품은 없다 개굴.</span></div>`;
   return `<div class="track-sugg">${hits.map(([rid, n]) => `<button type="button" data-shop-add="${rid}"${SHOP.includes(rid) ? " disabled" : ""}>${esc(n)}${SHOP.includes(rid) ? " ✓" : ""}</button>`).join("")}</div>`;
 }
@@ -1537,7 +1570,7 @@ document.getElementById("app").addEventListener("input", (e) => {
   if (e.target.id === "shop-search") { // 장사 품목 검색도 후보 칸만 바꾼다 (한글 입력 안 끊기게)
     shopQuery = e.target.value;
     clearTimeout(window.__shopTimer);
-    window.__shopTimer = setTimeout(() => { const box = document.getElementById("shop-sugg-box"); if (box) box.innerHTML = shopSuggHtml(); }, 150);
+    window.__shopTimer = setTimeout(() => { const box = document.getElementById("shop-sugg-box"); if (box) box.innerHTML = shopSuggHtml(); }, e.isComposing ? 250 : 120);
     return;
   }
   if (e.target.id !== "track-search") return;
@@ -1547,7 +1580,7 @@ document.getElementById("app").addEventListener("input", (e) => {
   window.__trackTimer = setTimeout(() => {
     const box = document.getElementById("track-sugg-box");
     if (box) box.innerHTML = trackSuggHtml(); else renderTrack();
-  }, 150);
+  }, e.isComposing ? 250 : 120); // 한글 조합 중이면 조금 더 기다렸다가
 });
 document.getElementById("app").addEventListener("change", (e) => {
   const q = e.target.closest("[data-track-qty]");

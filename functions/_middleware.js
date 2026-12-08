@@ -286,10 +286,24 @@ async function handleSettings(env, request, me, prefix = "set", field = "setting
   return json({ error: "없는 방법이다 개굴" }, 405);
 }
 
+// 🌐 시세 계산 결과(data/)는 로그인 없이 누구나 받는다 — 다른 사이트(장터 탭)가 가져다 쓰도록 CORS 도 연다.
+// 단, data/sellers/ (리테이너·제작자 이름 = 다른 사람 이름) 는 계속 로그인한 사람만.
+const DATA_CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS", "Access-Control-Max-Age": "86400" };
+export const openData = (p) => p.startsWith("/data/") && !p.startsWith("/data/sellers/") && !p.includes("..");
+async function serveData(request, next) {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: DATA_CORS });
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response("읽기만 된다 개굴", { status: 405, headers: DATA_CORS });
+  const res = await next();
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(DATA_CORS)) out.headers.set(k, v);
+  return out;
+}
+
 export async function onRequest(ctx) {
   const { request, env, next } = ctx;
-  if (!env.SITE_PASSWORD) return next(); // 비밀번호를 안 정해 두면 문지기 꺼짐
   const url = new URL(request.url);
+  if (openData(url.pathname)) return serveData(request, next);
+  if (!env.SITE_PASSWORD) return next(); // 비밀번호를 안 정해 두면 문지기 꺼짐
 
   if (url.pathname === "/__logout") {
     return new Response(null, { status: 302, headers: [

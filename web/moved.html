@@ -270,7 +270,7 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 function frame(dt, T) {
-  const speed = reduce ? 0.05 : 0.42, t = T * speed; // 조금 속도감 있게
+  const speed = reduce ? 0.05 : 0.56, t = T * speed; // 씽씽
   const p = pathAt(t), ahead = pathAt(t + 0.01), dir = ahead.clone().sub(p);
   const yaw = Math.atan2(dir.x, dir.z);
   // 도는 정도: 프레임 간격이 아니라 경로 모양에서 바로 (모니터 주사율·프레임 끊김에 상관없이 일정)
@@ -299,7 +299,7 @@ function frame(dt, T) {
   bodyG.rotation.z = roll;
   bodyG.rotation.x = tiltX;
   // 팔다리: 평소엔 번갈아 밀고 팔은 살랑, 점프 땐 팔 모으고 다리 쭉 — 두 자세 사이를 부드럽게
-  const stroke = Math.sin(T * 3.8), wave = Math.sin(T * 1.6) * 0.15, mix = (a, b) => a + (b - a) * pose;
+  const stroke = Math.sin(T * 4.6), wave = Math.sin(T * 1.6) * 0.15, mix = (a, b) => a + (b - a) * pose;
   legs[0].rotation.x = mix(stroke * 0.45, -0.1);
   legs[1].rotation.x = mix(-stroke * 0.45, 0.1);
   arms[0].rotation.z = mix(-0.15 + wave, -1.1);

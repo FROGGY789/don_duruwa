@@ -17,6 +17,7 @@ const COOKIE = "ffx_auth";
 const DAYS = 30;
 // 로그인 화면이 쓰는 파일은 비밀번호 없이도 받게 둔다 (색·글꼴뿐이라 숨길 게 없다)
 const PUBLIC = new Set(["/tokens.css", "/web.css", "/dashboard.css", "/favicon.ico"]);
+const MOVED_ASSETS = new Set(["/moved", "/moved.html", "/three.module.min.js"]); // 이사 안내 화면과 3D 도구는 누구나
 
 const enc = new TextEncoder();
 
@@ -138,7 +139,7 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 function signedIn(who, token, admin) {
   const age = DAYS * 86400;
   return new Response(null, { status: 302, headers: [
-    ["Location", "/"],
+    ["Location", "/old"],
     ["Set-Cookie", `${COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`],
     // 화면 인사·관리 메뉴 표시용 (비밀 아님, 진짜 확인은 서버가 출입증으로 한다)
     ["Set-Cookie", `ffx_who=${encodeURIComponent(who)}; Path=/; Max-Age=${age}; Secure; SameSite=Lax`],
@@ -303,7 +304,10 @@ export async function onRequest(ctx) {
   const { request, env, next } = ctx;
   const url = new URL(request.url);
   if (openData(url.pathname)) return serveData(request, next);
-  if (!env.SITE_PASSWORD) return next(); // 비밀번호를 안 정해 두면 문지기 꺼짐
+  // 🐸 이사 안내: 맨 앞 주소로 오면 누구나(로그인 없이) 스케이트 개구리 안내를 본다. 다른 기능(시세 data/, 로그인, 저장)은 그대로.
+  if (MOVED_ASSETS.has(url.pathname)) return next();
+  if ((url.pathname === "/" || url.pathname === "/index.html") && !url.searchParams.has("pane")) return env.ASSETS.fetch(new URL("/moved", url)); // 화면 나누기 칸(?pane=1)은 예전 화면
+  if (!env.SITE_PASSWORD) return url.pathname === "/old" ? env.ASSETS.fetch(new URL("/", url)) : next(); // 비밀번호를 안 정해 두면 문지기 꺼짐
 
   if (url.pathname === "/__logout") {
     return new Response(null, { status: 302, headers: [
@@ -328,6 +332,8 @@ export async function onRequest(ctx) {
   if (url.pathname === "/__track") return me ? handleSettings(env, request, me, "trk", "track", 20000) : json({ error: "로그인이 필요하다 개굴" }, 401);
   if (url.pathname === "/__fc") return me ? handleFc(env, request, me) : json({ error: "로그인이 필요하다 개굴" }, 401);
   if (url.pathname.startsWith("/__admin/")) return me ? handleAdmin(env, request, me, url) : json({ error: "로그인이 필요하다 개굴" }, 401);
+  // 예전 화면은 로그인한 사람만 /old 로 (주소 뒤 #craft 등도 그대로 된다)
+  if (url.pathname === "/old") return me ? env.ASSETS.fetch(new URL("/", url)) : loginPage();
   if (me) return next();
 
   // 데이터·스크립트 요청은 그냥 막고, 페이지를 열려고 하면 로그인 화면

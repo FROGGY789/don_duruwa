@@ -256,17 +256,20 @@ const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const pathAt = (t) => new THREE.Vector3(W * Math.sin(t), 0, D * Math.sin(t) * Math.cos(t) + Z0);
 const JUMP_EVERY = 5.5, JUMP_LEN = 1.1;
 const clock = new THREE.Clock();
-let prevYaw = 0, faceYaw = 0, back = false;
+let faceYaw = 0, back = false, roll = 0, tiltX = 0.12, pose = 0; // 몸 기울기·자세는 목표값을 부드럽게 따라간다 (프레임마다 튀지 않게)
+const yawAt = (tt) => { const a = pathAt(tt), b = pathAt(tt + 0.01); return Math.atan2(b.x - a.x, b.z - a.z); };
+const ease = (cur, goal, dt, rate) => cur + (goal - cur) * Math.min(1, dt * rate);
 function tick() {
   frame(Math.min(clock.getDelta(), 0.05), clock.elapsedTime);
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
 function frame(dt, T) {
-  const speed = reduce ? 0.05 : 0.32, t = T * speed;
+  const speed = reduce ? 0.05 : 0.42, t = T * speed; // 조금 속도감 있게
   const p = pathAt(t), ahead = pathAt(t + 0.01), dir = ahead.clone().sub(p);
   const yaw = Math.atan2(dir.x, dir.z);
-  let turn = yaw - prevYaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); prevYaw = yaw;
+  // 도는 정도: 프레임 간격이 아니라 경로 모양에서 바로 (모니터 주사율·프레임 끊김에 상관없이 일정)
+  let curve = yawAt(t + 0.03) - yawAt(t - 0.03); curve = Math.atan2(Math.sin(curve), Math.cos(curve));
 
   // 점프: 일정 간격마다 포물선 + 한 바퀴 반 회전
   const jt = (T % JUMP_EVERY) - (JUMP_EVERY - JUMP_LEN);
@@ -282,16 +285,20 @@ function frame(dt, T) {
   let dy = want - faceYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   faceYaw += dy * Math.min(1, dt * 3.5);
   frog.rotation.y = faceYaw;
-  bodyG.position.y = 0.56 + height + (jumping ? 0 : Math.abs(Math.sin(T * 3.2)) * 0.05);
+  bodyG.position.y = 0.56 + height + (1 - Math.cos(T * 7.6)) * 0.02 * (1 - pose); // 미는 박자에 맞춰 살짝 통통 (매끈한 곡선으로)
   bodyG.rotation.y = spin;
-  bodyG.rotation.z = jumping ? 0 : THREE.MathUtils.clamp(-turn * 18, -0.35, 0.35); // 도는 쪽으로 기운다
-  bodyG.rotation.x = jumping ? 0 : 0.12;
-  // 팔다리: 평소엔 번갈아 밀고 팔은 살랑, 점프 땐 팔 모으고 다리 쭉
-  const stroke = Math.sin(T * 3.2);
-  legs[0].rotation.x = jumping ? -0.1 : stroke * 0.45;
-  legs[1].rotation.x = jumping ? 0.1 : -stroke * 0.45;
-  arms[0].rotation.z = jumping ? -1.1 : -0.15 + Math.sin(T * 1.6) * 0.15;
-  arms[1].rotation.z = jumping ? 1.1 : 0.15 - Math.sin(T * 1.6) * 0.15;
+  // 도는 쪽으로 기운다 (뒤로 탈 땐 몸이 반대로 서 있으니 기울기도 반대로)
+  roll = ease(roll, jumping ? 0 : THREE.MathUtils.clamp(-curve * 1.8 * (back ? -1 : 1), -0.3, 0.3), dt, 4);
+  tiltX = ease(tiltX, jumping ? 0 : 0.12, dt, 6);
+  pose = ease(pose, jumping ? 1 : 0, dt, 9); // 0 = 타는 자세, 1 = 점프 자세
+  bodyG.rotation.z = roll;
+  bodyG.rotation.x = tiltX;
+  // 팔다리: 평소엔 번갈아 밀고 팔은 살랑, 점프 땐 팔 모으고 다리 쭉 — 두 자세 사이를 부드럽게
+  const stroke = Math.sin(T * 3.8), wave = Math.sin(T * 1.6) * 0.15, mix = (a, b) => a + (b - a) * pose;
+  legs[0].rotation.x = mix(stroke * 0.45, -0.1);
+  legs[1].rotation.x = mix(-stroke * 0.45, 0.1);
+  arms[0].rotation.z = mix(-0.15 + wave, -1.1);
+  arms[1].rotation.z = mix(0.15 - wave, 1.1);
   tail.rotation.x = 0.9 + Math.sin(T * 6) * 0.25;
 
   shadow.position.set(p.x, 0.01, p.z);

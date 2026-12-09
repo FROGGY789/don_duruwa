@@ -37,7 +37,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans)}
 #scene{position:fixed;inset:0;display:block;width:100%;height:100%}
 .moved{position:fixed;left:50%;top:clamp(20px,6vh,56px);transform:translateX(-50%);width:min(560px,calc(100% - 32px));
   text-align:center;padding:clamp(18px,3vw,28px) clamp(16px,4vw,36px);pointer-events:none;
-  background:color-mix(in oklab,var(--surface) 78%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  background:color-mix(in oklab,var(--surface) 88%,transparent);
   border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow)}
 .eyebrow{margin:0 0 6px;font-size:13px;letter-spacing:.2em;color:var(--primary)}
 h1{margin:0;font-family:var(--font-display);font-weight:400;font-size:clamp(32px,6vw,50px);line-height:1.2;letter-spacing:.01em}
@@ -64,7 +64,7 @@ const canvas = document.getElementById("scene");
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true }); }
 catch { document.body.classList.add("no-gl"); throw new Error("WebGL 없음"); }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const dark = document.documentElement.dataset.theme === "dark";
@@ -91,7 +91,8 @@ bank.rotation.x = -Math.PI / 2;
 scene.add(bank);
 
 // ── 통통한 개구리: 서양배 모양 한 덩어리 몸통, 큰 눈, 볼터치 ──
-const M = (color, extra = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.4, ...extra });
+// 재질은 가벼운 기본 재질로 (반짝 코팅·보풀 효과는 느린 PC 에서 장이 들쭉날쭉해져 떨려 보인다)
+const M = (color, { clearcoat, clearcoatRoughness, sheen, sheenColor, ...extra } = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, ...extra });
 const GREEN = M(0x86d977), BELLY = M(0xf1fad6, { clearcoat: 0.1 }), WHITE = M(0xffffff, { roughness: 0.35 }), BLACK = M(0x1a1c22, { roughness: 0.15, clearcoat: 1 });
 const RED = M(0xef5a5f, { roughness: 0.8, clearcoat: 0, sheen: 1, sheenColor: new THREE.Color(0xffc2c4) }), STEEL = M(0xdfe5ec, { metalness: 0.85, roughness: 0.2 });
 const KNIT = M(0xfff7f2, { roughness: 0.9, clearcoat: 0, sheen: 1, sheenColor: new THREE.Color(0xffffff) });
@@ -255,12 +256,16 @@ resize();
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const pathAt = (t) => new THREE.Vector3(W * Math.sin(t), 0, D * Math.sin(t) * Math.cos(t) + Z0);
 const JUMP_EVERY = 5.5, JUMP_LEN = 1.1;
-const clock = new THREE.Clock();
 let faceYaw = 0, back = false, roll = 0, tiltX = 0.12, pose = 0; // 몸 기울기·자세는 목표값을 부드럽게 따라간다 (프레임마다 튀지 않게)
 const yawAt = (tt) => { const a = pathAt(tt), b = pathAt(tt + 0.01); return Math.atan2(b.x - a.x, b.z - a.z); };
 const ease = (cur, goal, dt, rate) => cur + (goal - cur) * Math.min(1, dt * rate);
-function tick() {
-  frame(Math.min(clock.getDelta(), 0.05), clock.elapsedTime);
+// 시간은 화면이 실제로 바뀌는 순간(requestAnimationFrame 이 주는 시각) 기준 — 코드가 돈 순간으로 재면 장마다 위치가 미세하게 어긋나 떨려 보인다
+let start = null, last = null;
+function tick(now) {
+  if (start === null) start = last = now;
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  frame(dt, (now - start) / 1000);
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
@@ -283,9 +288,9 @@ function frame(dt, T) {
   if (Math.cos(yaw) < -0.25) back = true; else if (Math.cos(yaw) > 0.25) back = false;
   const want = back ? yaw + Math.PI : yaw;
   let dy = want - faceYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-  faceYaw += dy * Math.min(1, dt * 3.5);
+  faceYaw += THREE.MathUtils.clamp(dy * dt * 3, -2.4 * dt, 2.4 * dt); // 돌 때도 초당 2.4 라디안까지만 (확 꺾이지 않게)
   frog.rotation.y = faceYaw;
-  bodyG.position.y = 0.56 + height + (1 - Math.cos(T * 7.6)) * 0.02 * (1 - pose); // 미는 박자에 맞춰 살짝 통통 (매끈한 곡선으로)
+  bodyG.position.y = 0.56 + height;
   bodyG.rotation.y = spin;
   // 도는 쪽으로 기운다 (뒤로 탈 땐 몸이 반대로 서 있으니 기울기도 반대로)
   roll = ease(roll, jumping ? 0 : THREE.MathUtils.clamp(-curve * 1.8 * (back ? -1 : 1), -0.3, 0.3), dt, 4);
@@ -327,7 +332,7 @@ function frame(dt, T) {
   snowGeo.attributes.position.needsUpdate = true;
 
 }
-tick();
+requestAnimationFrame(tick);
 </script>
 </body>
 </html>
